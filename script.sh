@@ -24,7 +24,8 @@ EOF
 locale-gen
 update-locale LANG=en_US.UTF-8
 
-# 4. journal 日志限制
+# 4. journal 日志限制，先建目录
+mkdir -p /etc/systemd/journald.conf.d
 cat > /etc/systemd/journald.conf.d/00size.conf <<'EOF'
 [Journal]
 SystemMaxUse=50M
