@@ -1,21 +1,14 @@
 #!/bin/bash
 set -e
 
-# 先删除现有 locale 翻译文件
-rm -rf /usr/share/locale/*
+echo "===== 配置 /tmp 为 tmpfs ====="
+grep -q '^tmpfs /tmp' /etc/fstab || cat >> /etc/fstab <<'EOF'
+tmpfs /tmp tmpfs defaults,size=128M,nosuid,nodev 0 0
+EOF
 
-# dpkg 规则：解压时跳过其他语言翻译
-cat > /etc/dpkg/dpkg.cfg.d/01nolocale <<'CONF'
-path-exclude /usr/share/locale/[a-z]*
-path-include /usr/share/locale/en*
-CONF
+# 立即挂载生效
+mount -o remount /tmp || mount /tmp
 
-# 只保留 en_US.UTF-8
-cat > /etc/locale.gen <<'CONF'
-en_US.UTF-8 UTF-8
-CONF
-locale-gen
-update-locale LANG=en_US.UTF-8
-
-echo "完成，查看根盘"
+echo "===== 验证 ====="
+df -h /tmp
 df -h /
