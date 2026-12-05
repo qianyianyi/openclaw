@@ -1,14 +1,22 @@
 #!/bin/bash
 set -e
 
-echo "===== 配置 /tmp 为 tmpfs ====="
-grep -q '^tmpfs /tmp' /etc/fstab || cat >> /etc/fstab <<'EOF'
+# 1. /tmp 配置 tmpfs
+if ! grep -q '^tmpfs /tmp' /etc/fstab; then
+cat >> /etc/fstab <<'EOF'
 tmpfs /tmp tmpfs defaults,size=128M,nosuid,nodev 0 0
 EOF
+fi
+mount /tmp 2>/dev/null || mount -o remount /tmp
 
-# 立即挂载生效
-mount -o remount /tmp || mount /tmp
+# 2. 清理旧内核（保留当前内核）
+CUR_KERN=$(uname -r)
+OLD_KERN=$(dpkg -l | grep -E 'linux-image-[0-9]' | awk '$2!~/'"$CUR_KERN"'/ {print $2}')
+if [ -n "$OLD_KERN" ]; then
+    apt remove -y $OLD_KERN
+fi
+apt autoremove -y
 
-echo "===== 验证 ====="
-df -h /tmp
+echo "==== 结果 ===="
 df -h /
+df -h /tmp
