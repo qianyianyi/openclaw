@@ -1,91 +1,40 @@
 #!/bin/bash
+# Ubuntu24.04 自动更新一键脚本：每日凌晨2点自动升级、清理
 set -e
-echo "===== Debian 1G 小盘精简一键脚本 ====="
 
-# 1. apt 配置，不装推荐包
-cat > /etc/apt/apt.conf.d/02norecommends <<'EOF'
-APT::Install-Recommends "false";
-APT::Install-Suggests "false";
+apt update -y
+apt install -y unattended-upgrades
+
+# 配置 20auto-upgrades
+cat > /etc/apt/apt.conf.d/20auto-upgrades <<'EOF'
+APT::Periodic::Update-Package-Lists "1";
+APT::Periodic::Download-Upgradeable-Packages "1";
+APT::Periodic::Unattended-Upgrade "1";
+APT::Periodic::AutocleanInterval "7";
 EOF
 
-# 2. dpkg 过滤，后续不装文档、多余语言
-cat > /etc/dpkg/dpkg.cfg.d/01trim <<'EOF'
-path-exclude /usr/share/doc/*
-path-exclude /usr/share/man/*
-path-exclude /usr/share/info/*
-path-exclude /usr/share/locale/[a-z]*
-path-include /usr/share/locale/en*
+# 配置更新策略（默认安全源，放开注释可全量更新，谨慎）
+cat > /etc/apt/apt.conf.d/50unattended-upgrades <<'EOF'
+Unattended-Upgrade::Allowed-Origins {
+        "${distro_id}:${distro_codename}-security";
+//      "${distro_id}:${distro_codename}";
+//      "${distro_id}:${distro_codename}-updates";
+//      "${distro_id}:${distro_codename}-proposed";
+};
+Unattended-Upgrade::Remove-Unused-Dependencies "true";
+Unattended-Upgrade::Automatic-Reboot "false";
+Unattended-Upgrade::Automatic-Reboot-Time "02:00";
 EOF
 
-# 3. 只保留 en_US.UTF-8 locale
-cat > /etc/locale.gen <<'EOF'
-en_US.UTF-8 UTF-8
-EOF
-locale-gen
-update-locale LANG=en_US.UTF-8
-
-# 4. journal 日志限制，先建目录
-mkdir -p /etc/systemd/journald.conf.d
-cat > /etc/systemd/journald.conf.d/00size.conf <<'EOF'
-[Journal]
-SystemMaxUse=50M
-EOF
-systemctl restart systemd-journald
-
-# 5. /tmp 挂载 tmpfs
-if ! grep -q '^tmpfs /tmp' /etc/fstab; then
-cat >> /etc/fstab <<'EOF'
-tmpfs /tmp tmpfs defaults,size=128M,nosuid,nodev 0 0
-EOF
-fi
-mount /tmp 2>/dev/null || mount -o remount /tmp
-
-# 6. 清理现有垃圾
-apt autoremove -y
-apt autoclean
-apt clean
-journalctl --vacuum-size=50M
-rm -rf /usr/share/doc/* /usr/share/man/* /usr/share/info/* 2>/dev/null
-rm -rf /root/.cache/* 2>/dev/null
-
-# 7. 安装每日自动清理定时任务
-cat > /usr/local/bin/cleanup.sh <<'EOF'
-#!/bin/bash
-set -e
-apt autoremove -y
-apt autoclean
-apt clean
-journalctl --vacuum-size=50M
-rm -rf /root/.cache/* 2>/dev/null
-EOF
-chmod +x /usr/local/bin/cleanup.sh
-
-cat > /etc/systemd/system/cleanup.service <<'EOF'
-[Unit]
-Description=Disk Cleanup
-
-[Service]
-Type=oneshot
-ExecStart=/usr/local/bin/cleanup.sh
-EOF
-
-cat > /etc/systemd/system/cleanup.timer <<'EOF'
-[Unit]
-Description=Daily Cleanup Timer
-
+# 设置定时：凌晨 02:00 执行升级
+mkdir -p /etc/systemd/system/apt-daily-upgrade.timer.d
+cat > /etc/systemd/system/apt-daily-upgrade.timer.d/override.conf <<'EOF'
 [Timer]
-OnCalendar=*-*-* 03:00:00
-Persistent=true
-
-[Install]
-WantedBy=timers.target
+OnCalendar=*-*-* 02:00:00
+RandomizedDelaySec=0
 EOF
 
 systemctl daemon-reload
-systemctl enable --now cleanup.timer
+systemctl enable --now apt-daily.timer apt-daily-upgrade.timer
 
-echo -e "\n===== 完成，磁盘结果 ====="
-df -h /
-df -h /tmp
-journalctl --disk-usage
-systemctl list-timers cleanup.timer
+echo "✅ 配置完成，测试执行：sudo unattended-upgrades -d"
